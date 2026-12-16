@@ -550,6 +550,7 @@ const emptyDetail = (id: string, error: string): WatchDetail & { error: string }
   scope: "",
   availability: "",
   description: "",
+  hasSellerNotes: false,
   location: "",
   images: [],
   specs: {},

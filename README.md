@@ -131,6 +131,8 @@ Add `"resalePlan":{"commissionPct":7,"otherCosts":500,"targetProfit":1000}` to t
 
 ### External records
 
+The detail tools return `hasSellerNotes` to distinguish a seller statement from the automatic summary. When seller notes are missing, screening flags the listing for review. Records linked by URL or `sameWatchId` count once per group. The newest matching price is kept separately for asks and sales.
+
 Use the `compare_watch_markets` prompt with a web-enabled client to gather linked records from Leboncoin, dealers and auction houses. The client supplies them as `observations`. The server retrieves Chrono24 pages directly and treats other URLs as evidence links. It does not retrieve private transactions or independently authenticate submitted records.
 
 For repeat use, supply a local JSON array in `PROFILE_DIR/chrono24-comparables.json` or set `COMPARABLES_FILE` to an alternate path. The file is read on each analysis call. Only include a `sale` when the source reports a completed sale and its actual amount. Exclude ambiguous auction estimates and removed listings. Align buyer fees across transactions before comparing them. Use `sameWatchId` to deduplicate cross-postings. This fictional example illustrates one record.

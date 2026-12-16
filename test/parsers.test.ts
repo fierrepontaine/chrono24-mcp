@@ -209,6 +209,7 @@ describe("detail parser", () => {
   });
 
   it("uses the seller's condition notes from the listing, excluding dealer boilerplate", () => {
+    expect(detail.hasSellerNotes).toBe(true);
     expect(detail.description).toContain("型番：16610");
     expect(detail.description).toContain("【風防】");
     expect(detail.description).not.toContain("The products listed are also available");
@@ -229,9 +230,11 @@ describe("detail parser", () => {
   });
 
   it("keeps the JSON-LD summary when seller notes are missing or blank", () => {
+    expect(parseDetail(product).hasSellerNotes).toBe(false);
     expect(parseDetail(product).description).toBe("Automatic 40mm");
     const blank = '<c24-watch-notes><div class="js-notes">&nbsp;<br></div></c24-watch-notes>';
     expect(parseDetail(product + blank).description).toBe("Automatic 40mm");
+    expect(parseDetail(product + blank).hasSellerNotes).toBe(false);
   });
 
   it("collects the photo set", () => {

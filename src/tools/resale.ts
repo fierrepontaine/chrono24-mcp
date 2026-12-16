@@ -208,12 +208,38 @@ function sourceKey(raw: string) {
   const id = url.hostname.match(/(^|\.)chrono24\./i) && url.pathname.match(/--id(\d+)\.htm$/)?.[1];
   return id ? "chrono24:" + id : url.toString();
 }
+// A repost can link a URL to a watch ID after both have been seen independently.
+// Each connected group keeps the first (newest) eligible record of its kind.
+function distinctObservations(rows: Observation[]) {
+  const first = new Map<string, number>();
+  const parent = rows.map((_, i) => i);
+  function root(i: number) {
+    while (parent[i] !== i) {
+      parent[i] = parent[parent[i]];
+      i = parent[i];
+    }
+    return i;
+  }
+  rows.forEach((item, i) => {
+    const keys = [item.kind + ":url:" + sourceKey(item.url)];
+    if (item.sameWatchId) keys.push(item.kind + ":watch:" + item.sameWatchId);
+    for (const key of keys) {
+      const previous = first.get(key);
+      if (previous === undefined) first.set(key, i);
+      else {
+        const a = root(previous),
+          b = root(i);
+        parent[Math.max(a, b)] = Math.min(a, b);
+      }
+    }
+  });
+  return rows.filter((_, i) => root(i) === i);
+}
 function select(input: MarketInput, rows: Observation[], today: string, onlySales: boolean) {
   if (input.yearFrom !== undefined && input.yearTo !== undefined && input.yearFrom > input.yearTo)
     throw Error("yearFrom must not exceed yearTo");
   const excluded: Record<string, number> = {};
-  const seen = new Set<string>();
-  const matched: Observation[] = [];
+  const eligible: Observation[] = [];
   const reject = (why: string) => {
     excluded[why] = (excluded[why] ?? 0) + 1;
   };
@@ -233,17 +259,10 @@ function select(input: MarketInput, rows: Observation[], today: string, onlySale
       (input.yearTo && (!item.year || item.year > input.yearTo))
     )
       reject("year");
-    else {
-      const keys = [sourceKey(item.url)];
-      if (item.sameWatchId) keys.push("watch:" + item.sameWatchId);
-      if (keys.some((key) => seen.has(item.kind + key))) {
-        reject("duplicate");
-        continue;
-      }
-      for (const key of keys) seen.add(item.kind + key);
-      matched.push(item);
-    }
+    else eligible.push(item);
   }
+  const matched = distinctObservations(eligible);
+  if (matched.length !== eligible.length) excluded.duplicate = eligible.length - matched.length;
   return { referenceNumber: input.referenceNumber, currency: input.currency, excluded, matched };
 }
 function summary(rows: Observation[]) {
