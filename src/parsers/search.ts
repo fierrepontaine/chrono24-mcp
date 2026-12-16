@@ -1,5 +1,6 @@
 import { load, type CheerioAPI } from "cheerio";
 import { config } from "../config.js";
+import { countryCode } from "./location.js";
 import { warnDrift } from "./taxonomy.js";
 
 export interface SearchOptions {
@@ -50,12 +51,14 @@ export interface ListingCard {
   priceValue: number | null;
   negotiable: boolean;
   location: string | null;
+  countryCode: string | null;
   sellerType: "dealer" | "private" | null;
   badge: string | null;
   imageUrl: string | null;
 }
 
 export interface SearchResult {
+  excludedByCountry?: number;
   totalCount: number | null;
   count: number;
   page: number;
@@ -111,7 +114,7 @@ export function buildSearchUrl(opts: SearchOptions): string {
   put("priceTo", opts.priceTo);
   put("usedOrNew", opts.usedOrNew);
   put("year", opts.year);
-  for (const c of opts.countryIds ?? []) qs.append("countryIds", c);
+  for (const c of opts.countryIds ?? []) qs.append("countryIds", c.toUpperCase());
   put("sortorder", opts.sortorder ?? "5");
   // fixed: pageMeta + spread-sample ranks assume 60 listings per page
   qs.set("pageSize", "60");
@@ -134,7 +137,7 @@ export function buildPagedUrl(canonicalUrl: string, page1RequestUrl: string, pag
   return `${canonical.origin}${canonical.pathname}?${params.toString()}`;
 }
 
-const PRICE_VALUE_RE = /[\d.,]+/;
+export const PRICE_VALUE_RE = /\d(?:[\d.,'’\s]*\d)?/;
 
 // Chrono24 assigns the session currency by geolocation and ignores the
 // currencyId URL param (probed live 2026-09 with fresh profiles) - so the
@@ -283,6 +286,7 @@ export function parseSearchResults(html: string, finalUrl: string, page: number)
       priceValue,
       negotiable: /negotiable/i.test(cardText),
       location,
+      countryCode: countryCode(locBtn.text()) ?? countryCode(location),
       sellerType,
       badge,
       imageUrl,
