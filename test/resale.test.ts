@@ -24,8 +24,8 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 
-const watch = {
-  ...parseDetail("<table><tr><th>Price</th><td>€8,490 (= $9,340)</td></tr></table>"),
+const priceTable = "<table><tr><th>Price</th><td>€8,490 (= $9,340)</td></tr></table>";
+const listingFields = {
   brand: "AP",
   model: "Chronograph",
   id: "42",
@@ -35,8 +35,13 @@ const watch = {
   availability: "Item is in stock",
   condition: "Used (Very good)",
   scope: "Original box, original papers",
-  description: "Excellent condition",
   canonicalUrl: "https://www.chrono24.com/watches/--id42.htm",
+};
+const watch = {
+  ...parseDetail(
+    priceTable + '<c24-watch-notes><div class="js-notes">Excellent condition</div></c24-watch-notes>',
+  ),
+  ...listingFields,
 };
 const sale: Observation = {
   marketplace: "Auction",
@@ -168,6 +173,30 @@ describe("resale and cross-market evidence", () => {
     expect(res.estimate).toBeNull();
     expect(res.conservative).toBeNull();
   });
+  it("counts a sale once even when a later record links two previously separate sources", () => {
+    const bridge = { ...sale, url: sale.url + "?utm_source=dealer", sameWatchId: "one" };
+    const repost = { ...sample[1], sameWatchId: "one" };
+    for (const rows of [
+      [sale, bridge, repost],
+      [sale, repost, bridge],
+      [repost, bridge, sale],
+    ]) {
+      const records = [...rows, sample[2]];
+      const result = estimateResale(market, records, today);
+      expect(result).toMatchObject({ sales: { count: 2 }, excluded: { duplicate: 2 }, estimate: null });
+      expect(
+        compareMarkets(market, [...records, { ...bridge, kind: "asking" }], today).markets,
+      ).toMatchObject([{ asking: { count: 1 }, sales: { count: 2 } }]);
+    }
+  });
+  it("retains the newest matching observation in a group of linked records", () => {
+    const rows = [
+      { ...sale, sameWatchId: "one" },
+      { ...sample[1], sameWatchId: "one", date: "2026-03-05" },
+      { ...sale, date: "2026-03-10", amount: 8800 },
+    ];
+    expect(compareMarkets(market, rows, today).matched).toEqual([rows[2]]);
+  });
   it("distinguishes asking prices and sales for each market", () => {
     const result = compareMarkets(
       market,
@@ -208,6 +237,20 @@ describe("resale and cross-market evidence", () => {
   });
 });
 describe("screening", () => {
+  it("keeps a JSON-LD fallback readable without treating it as seller evidence", () => {
+    const html =
+      '<script type="application/ld+json">{"@type":"Product","description":"Automatic 40mm"}</script>';
+    const live = sample.map((s) => ({ ...s, date: new Date().toISOString().slice(0, 10) }));
+    for (const notes of ["", '<c24-watch-notes><div class="js-notes">&nbsp;<br></div></c24-watch-notes>']) {
+      const detail = parseDetail(priceTable + html + notes);
+      expect(detail.description).toBe("Automatic 40mm");
+      const listing = { ...detail, ...listingFields };
+      expect(inspectListing(listing, verified, live)).toMatchObject({
+        verdict: "review",
+        flags: ["missing_seller_notes"],
+      });
+    }
+  });
   it("uses conservative sales and costs before ranking a resale candidate", () => {
     const live = sample.map((s) => ({ ...s, date: new Date().toISOString().slice(0, 10) }));
     const options = z

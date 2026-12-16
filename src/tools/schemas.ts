@@ -196,6 +196,7 @@ const watchDetailShape = {
   availability: z.string().describe("e.g. 'Item is in stock' - empty when the page does not say"),
   shipsWithin: z.string().optional().describe("Shipping estimate, e.g. '1 - 3 days'"),
   description: z.string(),
+  hasSellerNotes: z.boolean(),
   location: z.string(),
   images: z.array(z.string()),
   specs: z.record(z.string(), z.string()),

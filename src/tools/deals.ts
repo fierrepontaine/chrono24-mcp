@@ -193,7 +193,7 @@ export function inspectListing(
     excluded.push("reference_mismatch");
   if (fullSet !== true) (options.requireFullSet ? excluded : review).push("box_or_papers_missing_or_unknown");
   if (!grade || grade === "fair" || grade === "poor") review.push("condition_needs_review");
-  if (!w.description || /^Reference number\b/i.test(w.description)) review.push("missing_seller_notes");
+  if (!w.hasSellerNotes || !w.description.trim()) review.push("missing_seller_notes");
   const evidence: string[] = [];
   for (const [code, re] of warnings) {
     const match = re.exec(w.description);
