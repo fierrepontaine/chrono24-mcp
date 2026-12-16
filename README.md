@@ -1,5 +1,7 @@
 # chrono24-mcp
 
+This fork adds eight tools for screening listings, comparing evidence and calculating resale scenarios. To use them, [build this fork from source](#run-from-source). The npm commands below install the upstream release.
+
 [![npm](https://img.shields.io/npm/v/chrono24-mcp)](https://www.npmjs.com/package/chrono24-mcp)
 [![CI](https://github.com/samiashi/chrono24-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/samiashi/chrono24-mcp/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/samiashi/chrono24-mcp/blob/main/LICENSE)
@@ -101,10 +103,63 @@ npm i -g chrono24-mcp
 ### Run from source
 
 ```bash
-git clone https://github.com/samiashi/chrono24-mcp.git
+git clone https://github.com/fierrepontaine/chrono24-mcp.git
 cd chrono24-mcp
-npm install && npm run build && npm run smoke
+npm ci
+npm test
+npm run build
 ```
+
+Set the MCP command to the absolute path of your Node executable and pass the absolute path to `build/index.js` as its sole argument. `npm run smoke` is an optional live check.
+
+## Resale analysis
+
+| Tool | Purpose |
+| --- | --- |
+| `strict_country_filter` | Check seller locations for a shortlist of listing IDs. Missing locations are excluded. Search tools also check each card against the requested countries before calculating statistics. Site totals still describe upstream pagination. |
+| `original_price` | Read the seller amount and currency separately from the converted session price. `get_watch` and `get_watches` also include `originalPrice`. An ambiguous amount yields null. |
+| `find_verified_deals` | Pass `ids`, a `query` or an exact `referenceNumber`. Inspect stock, seller disclosures, accessories, location and price limits. Discovery checks five listings by default, up to ten. |
+| `estimate_resale` | Calculate the median and an observed lower quartile from at least three distinct sourced sales. The default lookback is 180 days. |
+| `calculate_margin` | Compute profit, margin as a percentage of the sale, return on purchase price and the break-even sale price. |
+| `negotiate_price` | Calculate a maximum purchase price, an optional opening discount and the required reduction from the asking price. No offers are sent. |
+| `price_history` | Read the last 100 price levels observed on fresh detail fetches. Unchanged prices are grouped. A currency change starts a new comparison. |
+| `compare_marketplaces` | Group supplied records by marketplace, with separate summaries for asks and sales. Pass `chrono24Ids` or `searchChrono24` from 1 to 10 to include live Chrono24 offers. |
+
+For a French shortlist, call `find_verified_deals` with `{"referenceNumber":"ABC.01","countries":["FR"],"currency":"EUR","requireFullSet":true}`. A candidate needs a price below the matched sales median, confirmed stock and no detected warnings. The screening uses English and French keyword rules. Review the disclosures, photos, service history and provenance independently. A discount alone does not establish a profit.
+
+Add `"resalePlan":{"commissionPct":7,"otherCosts":500,"targetProfit":1000}` to test an illustrative plan against the lower quartile of matched sales. A listing below the median that misses the target receives `below_target`. The output includes the scenario profit, bid ceiling and up to ten source links.
+
+### External records
+
+Use the `compare_watch_markets` prompt with a web-enabled client to gather linked records from Leboncoin, dealers and auction houses. The client supplies them as `observations`. The server retrieves Chrono24 pages directly and treats other URLs as evidence links. It does not retrieve private transactions or independently authenticate submitted records.
+
+For repeat use, supply a local JSON array in `PROFILE_DIR/chrono24-comparables.json` or set `COMPARABLES_FILE` to an alternate path. The file is read on each analysis call. Only include a `sale` when the source reports a completed sale and its actual amount. Exclude ambiguous auction estimates and removed listings. Align buyer fees across transactions before comparing them. Use `sameWatchId` to deduplicate cross-postings. This fictional example illustrates one record.
+
+```json
+[
+  {
+    "marketplace": "Example auction",
+    "url": "https://example.org/lot/42",
+    "date": "2026-03-01",
+    "kind": "sale",
+    "referenceNumber": "ABC.01",
+    "currency": "EUR",
+    "amount": 10000,
+    "country": "FR",
+    "condition": "very_good",
+    "fullSet": true,
+    "year": 2021
+  }
+]
+```
+
+Comparisons use exact references after normalizing punctuation and case, a single currency, and any supplied country, grade, year or accessory filters. `find_verified_deals` matches the detail grade and box/paper status automatically. Supported grades are `new`, `very_good`, `good`, `fair` and `poor`. A candidate still needs a manual check for model year, dial and service history.
+
+### Costs and history
+
+For a hypothetical resale, pass `{"purchasePrice":8490,"resalePrice":10000,"commissionPct":7,"otherCosts":500}` to `calculate_margin`. This yields €310 before any additional expenses. Replace `purchasePrice` with `"targetProfit":1000` for `negotiate_price` to get a €7,800 ceiling. The commission is a percentage of the gross sale. Shipping, authentication, service, other costs and taxes are entered as amounts in the same currency. Omitted costs are zero. No tax rules or marketplace rates are assumed.
+
+History is stored locally in `PROFILE_DIR/chrono24-price-history/` using one file per listing. A detail cache hit adds no observations. Call `check_watched_listings` periodically to record new prices for watched IDs. No background job runs on its own.
 
 ## Tools
 
@@ -130,9 +185,9 @@ npm install && npm run build && npm run smoke
 | `watch_listing` / `check_watched_listings` | Track specific listings for price drops and sold/removed status (persisted; `unwatch_listing` to stop). The listing-level counterpart to saved searches.                                                                                                                                                    |
 | `health_check`    | Live canary (2 requests) asserting the parsing invariants: cards parse, counts present, details complete. Run when markup drift is suspected.                                                                                                                                                                                       |
 
-Tools declare MCP annotations (`readOnlyHint`/`openWorldHint`; the saved-search tools declare their local writes), and every result is also returned as `structuredContent` with a matching output schema. `get_price_stats` accepts `sample: "spread"` for full-range percentile estimates (3 requests) instead of the default cheapest-60 sample. Three MCP prompts ship as guided recipes: `appraise_watch`, `vet_dealer` and `find_deal`.
+Tools declare MCP annotations (`readOnlyHint`/`openWorldHint`; the saved-search tools declare their local writes), and every result is also returned as `structuredContent` with a matching output schema. `get_price_stats` accepts `sample: "spread"` for full-range percentile estimates (3 requests) instead of the default cheapest-60 sample. The four MCP prompts are `appraise_watch`, `vet_dealer`, `find_deal` and `compare_watch_markets`.
 
-**Currency**: Chrono24 assigns the session currency by server geolocation and ignores URL currency params (verified with fresh profiles) - it cannot be forced to e.g. AED. Every result's `currency` field reports the currency actually detected in the prices, so downstream conversion is at least unambiguous. Prices are pinned to the configured `CURRENCY_ID` (default USD) and echoed in each result's `currency` field; Chrono24 tracks currency per browser session, so there is no per-request override. Empty result sets are valid outcomes, not errors.
+Chrono24 chooses the display currency by session. Search results report the detected currency and use `CURRENCY_ID` as a fallback. For a seller's original currency, use the detail tools.
 
 ## Environment variables
 

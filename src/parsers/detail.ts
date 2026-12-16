@@ -1,5 +1,5 @@
 import { load, type CheerioAPI } from "cheerio";
-import { parseLocalizedNumber } from "./search.js";
+import { parseLocalizedNumber, PRICE_VALUE_RE } from "./search.js";
 import { warnDrift } from "./taxonomy.js";
 
 export interface WatchDetail {
@@ -8,6 +8,7 @@ export interface WatchDetail {
   brand: string;
   model: string;
   reference: string;
+  originalPrice: { amount: number; currency: string } | null;
   priceDisplay: string;
   priceValue: number | null;
   currency: string;
@@ -130,9 +131,37 @@ function extractShipsWithin(html: string): string | undefined {
 // session-currency conversion in parentheses, else the first number token,
 // and never concatenate digits across the two amounts
 function parseSpecPrice(raw: string): number | null {
-  const converted = raw.match(/\(=\s*[^\d]*([\d.,]+)/);
-  const token = converted?.[1] ?? raw.match(/[\d.,]+/)?.[0];
+  const part = raw.split(/\(\s*=/);
+  const token = (part[1] ?? part[0]).match(PRICE_VALUE_RE)?.[0];
   return token ? parseLocalizedNumber(token) : null;
+}
+
+const symbols: Record<string, string> = {
+  "€": "EUR",
+  "£": "GBP",
+  $: "USD",
+  US$: "USD",
+  HK$: "HKD",
+  C$: "CAD",
+  A$: "AUD",
+  AU$: "AUD",
+  S$: "SGD",
+  NZ$: "NZD",
+  "JP¥": "JPY",
+  "CN¥": "CNY",
+  R$: "BRL",
+};
+const currencies = new Set(Intl.supportedValuesOf("currency"));
+
+export function originalPrice(raw?: string): WatchDetail["originalPrice"] {
+  if (!raw) return null;
+  const first = raw.split(/[[(]/)[0].trim();
+  const token = first.match(PRICE_VALUE_RE)?.[0];
+  if (!token) return null;
+  const unit = first.replace(token, "").trim().toUpperCase();
+  const currency = symbols[unit] ?? unit;
+  const amount = parseLocalizedNumber(token);
+  return currencies.has(currency) && amount && amount > 0 ? { amount, currency } : null;
 }
 
 // Product.description is usually an auto-generated spec summary. The seller's
@@ -178,7 +207,7 @@ export function parseDetail(html: string): Omit<WatchDetail, "id" | "canonicalUr
     typeof priceRaw === "string" ? priceRaw : typeof priceRaw === "number" ? String(priceRaw) : undefined;
   // accessory/parts listings have no JSON-LD Product at all - the spec table
   // (brand, price, reference number rows) is the only structured source there
-  const specPrice = specs["price"];
+  const specPrice = specs["price"] ?? specs["prix"];
   const priceDisplay = offerPrice
     ? `${offerPrice} ${typeof offerNode?.["priceCurrency"] === "string" ? offerNode["priceCurrency"] : ""}`.trim()
     : (specPrice ?? "");
@@ -195,6 +224,7 @@ export function parseDetail(html: string): Omit<WatchDetail, "id" | "canonicalUr
     brand: (typeof brand === "string" ? brand : "") || get("brand"),
     model: (typeof product?.["model"] === "string" ? product["model"] : "") || get("model"),
     reference: (typeof product?.["sku"] === "string" ? product["sku"] : "") || get("reference number"),
+    originalPrice: originalPrice(specPrice),
     priceDisplay,
     priceValue,
     currency: typeof offerNode?.["priceCurrency"] === "string" ? offerNode["priceCurrency"] : "",

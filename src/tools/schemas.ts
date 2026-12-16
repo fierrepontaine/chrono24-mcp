@@ -1,6 +1,11 @@
 import { z } from "zod";
 import { config } from "../config.js";
 
+export const isoCountry = z
+  .string()
+  .regex(/^[A-Za-z]{2}$/)
+  .toUpperCase();
+export const moneySchema = z.object({ amount: z.number().positive(), currency: z.string() });
 export const searchInput = {
   query: z
     .string()
@@ -19,7 +24,7 @@ export const searchInput = {
   condition: z.enum(["new", "used"]).optional().describe("Condition filter"),
   year: z.number().int().optional().describe("Year of production filter"),
   countries: z
-    .array(z.string().length(2))
+    .array(isoCountry)
     .max(10)
     .optional()
     .describe("ISO2 country codes to filter seller location, e.g. ['US','DE','CH']"),
@@ -86,7 +91,7 @@ export const getPriceStatsInput = {
   priceTo: z.number().int().optional().describe("Maximum price"),
   condition: z.enum(["new", "used"]).optional(),
   year: z.number().int().optional(),
-  countries: z.array(z.string().length(2)).max(10).optional(),
+  countries: z.array(isoCountry).max(10).optional(),
   facets: z
     .record(z.string(), z.string())
     .optional()
@@ -142,6 +147,7 @@ const listingCard = z.object({
   priceValue: z.number().nullable(),
   negotiable: z.boolean(),
   location: z.string().nullable(),
+  countryCode: z.string().nullable(),
   sellerType: z.enum(["dealer", "private"]).nullable(),
   badge: z.string().nullable(),
   imageUrl: z.string().nullable(),
@@ -155,6 +161,7 @@ const ignoredFacets = z
   );
 
 const searchPage = {
+  excludedByCountry: z.number().optional(),
   totalCount: z.number().nullable(),
   count: z.number(),
   page: z.number(),
@@ -170,6 +177,7 @@ const searchPage = {
 export const searchOutput = searchPage;
 
 const watchDetailShape = {
+  originalPrice: moneySchema.nullable(),
   id: z.string().optional(),
   canonicalUrl: z.string().optional(),
   brand: z.string(),
@@ -271,10 +279,10 @@ export const getPriceStatsOutput = {
   sourceUrl: z.string(),
   currency: z.string(),
   coverage: z
-    .enum(["full", "cheapest-60", "spread-sampled"])
+    .enum(["full", "cheapest-60", "spread-sampled", "filtered-sample"])
     .nullable()
     .describe(
-      "'full': every matching listing sampled; 'cheapest-60': lower-tail bias; 'spread-sampled': percentiles interpolated from first/middle/last price-sorted pages",
+      "'filtered-sample': observed matching cards only after strict filtering; 'full': every matching listing sampled; 'cheapest-60': lower-tail bias; 'spread-sampled': percentiles interpolated from first/middle/last price-sorted pages",
     ),
   pagesSampled: z.array(z.number()).optional(),
   stats: priceStatsObject.nullable(),
@@ -336,7 +344,7 @@ const scopeFields = {
   priceTo: z.number().int().optional(),
   condition: z.enum(["new", "used"]).optional(),
   year: z.number().int().optional(),
-  countries: z.array(z.string().length(2)).max(10).optional(),
+  countries: z.array(isoCountry).max(10).optional(),
   facets: z
     .record(z.string(), z.string())
     .optional()
@@ -370,7 +378,7 @@ const dealCard = listingCard.extend({
 export const findDealsOutput = {
   totalCount: z.number().nullable(),
   currency: z.string(),
-  coverage: z.enum(["full", "cheapest-60", "spread-sampled"]).nullable(),
+  coverage: z.enum(["full", "cheapest-60", "spread-sampled", "filtered-sample"]).nullable(),
   benchmark: z
     .enum(["scope", "global"])
     .describe("Which market the stats describe; 'global' when local listings are ranked against the world"),
@@ -400,6 +408,7 @@ export const searchAllInput = {
 };
 
 export const searchAllOutput = {
+  excludedByCountry: z.number().optional(),
   totalCount: z.number().nullable(),
   pagesFetched: z.number(),
   truncated: z.boolean().describe("true when more pages exist beyond maxPages"),
@@ -608,6 +617,7 @@ export const watchListingOutput = {
   title: z.string(),
   priceDisplay: z.string(),
   priceValue: z.number().nullable(),
+  originalPrice: moneySchema.nullable(),
   watchedCount: z.number(),
   note: z.string(),
 };
@@ -634,6 +644,8 @@ export const checkWatchedListingsOutput = {
       status: z.enum(["active", "gone", "error"]),
       priceValue: z.number().nullable(),
       priceDisplay: z.string(),
+      originalPrice: moneySchema.nullable().optional(),
+      previousOriginalPrice: moneySchema.nullable().optional(),
       previousPriceValue: z.number().nullable(),
       priceChanged: z.boolean(),
       changePct: z.number().nullable().describe("Negative = price dropped"),
